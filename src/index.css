@@ -1,132 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --color-brand: #FF6600;
-  --color-brand-light: #ff8533;
-  --color-brand-dark: #cc5200;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "Inter", "JetBrains Mono", monospace;
+  
+  /* Accent Colors: High-Viz Moto Blue */
+  --color-brand: #2563EB;
+  --color-brand-light: #3B82F6;
+  --color-brand-dark: #1D4ED8;
 }
 
-/* Custom styles and overrides */
+/* Minimalist professional layout defaults - Dark Theme with Bold Simple Typography */
 html {
+  font-size: 17px;
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+  scroll-padding-top: 70px;
+  background-color: #09090B;
+  color: #F4F4F5;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
-  background-color: #12161A;
-  color: #F8F9FA;
+  background-color: #09090B;
+  color: #F4F4F5;
   font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.5;
   overflow-x: hidden;
 }
 
-/* Scrollbar styling */
+/* Ensure headings and strong elements have maximum bold presence */
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  font-weight: 600;
+}
+
+/* Light mode scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #12161A;
+  background: #18181B;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1F242A;
-  border-radius: 3px;
-  border: 1px solid #12161A;
+  background: #3F3F46;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-brand);
+  background: #2563eb;
 }
 
-/* Custom highlight selection */
 ::selection {
-  background: var(--color-brand);
-  color: #12161A;
+  background: #2563eb;
+  color: #ffffff;
 }
 
-/* GPU-Accelerated CSS Animations for Sprocket/Chain and floating bubbles */
-@keyframes float-rotate {
-  0%, 100% {
-    transform: translateY(0) rotate(-1.5deg);
-  }
-  50% {
-    transform: translateY(-8px) rotate(1.5deg);
-  }
+/* Remove active card glows globally */
+.glow-effect, .shadow-glow, .blur-bg {
+  box-shadow: none !important;
+  filter: none !important;
+  background-image: none !important;
 }
 
-.animate-float-rotate {
-  animation: float-rotate 4.5s ease-in-out infinite;
-}
-
-@keyframes spin-big {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
+@media (max-width: 1023px) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px !important;
   }
 }
-
-@keyframes spin-small {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(calc(360deg * (20 / 6.5)));
-  }
-}
-
-@keyframes move-chain {
-  from {
-    stroke-dashoffset: 0px;
-  }
-  to {
-    stroke-dashoffset: -127.5px;
-  }
-}
-
-.animate-spin-big-slow {
-  transform-origin: 24px 24px;
-  animation: spin-big 25s linear infinite;
-}
-
-.animate-spin-big-turbo {
-  transform-origin: 24px 24px;
-  animation: spin-big 1.5s linear infinite;
-}
-
-.animate-spin-small-slow {
-  transform-origin: 94.5px 24px;
-  animation: spin-small 25s linear infinite;
-}
-
-.animate-spin-small-turbo {
-  transform-origin: 94.5px 24px;
-  animation: spin-small 1.5s linear infinite;
-}
-
-.animate-chain-slow {
-  animation: move-chain 25s linear infinite;
-}
-
-.animate-chain-turbo {
-  animation: move-chain 1.5s linear infinite;
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-fade-in {
-  animation: fade-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
