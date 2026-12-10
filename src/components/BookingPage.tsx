@@ -180,7 +180,7 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
     };
 
     loadAvailability(true);
-    const timer = setInterval(() => loadAvailability(false), 1000);
+    const timer = setInterval(() => loadAvailability(false), 5000);
     return () => clearInterval(timer);
   }, [date]);
 
@@ -361,6 +361,41 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
       paid: false,
     };
 
+    const postJsonWithRetry = async (url: string, payload: unknown) => {
+      const attempt = async () => fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      });
+
+      let res = await attempt();
+      if (res.status === 502 || res.status === 504) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        res = await attempt();
+      }
+
+      const rawText = await res.text().catch(() => '');
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok) {
+        const detail =
+          data?.error ||
+          (rawText && !rawText.trim().startsWith('<') ? rawText.slice(0, 160) : `Server responded with HTTP ${res.status}. Please refresh and try again.`);
+        throw new Error(detail);
+      }
+
+      if (!data) {
+        throw new Error('Server returned an unexpected empty response. Please refresh and try again.');
+      }
+      return data;
+    };
+
     const proceedWithPayfastCheckout = async (bookingId: string, createdBooking?: any) => {
       const localBooking = createdBooking || {
         id: bookingId,
@@ -388,15 +423,8 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
         console.error('Failed to write to localStorage:', e);
       }
 
-      const checkoutRes = await fetch('/api/payfast/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId }),
-        signal: AbortSignal.timeout(15000),
-      });
-
-      const checkoutData = await checkoutRes.json().catch(() => null);
-      if (!checkoutRes.ok || !checkoutData?.actionUrl || !Array.isArray(checkoutData?.fields) || !checkoutData?.signature) {
+      const checkoutData = await postJsonWithRetry('/api/payfast/checkout', { bookingId });
+      if (!checkoutData?.actionUrl || !Array.isArray(checkoutData?.fields) || !checkoutData?.signature) {
         throw new Error(checkoutData?.error || 'Could not initialize PayFast checkout. Please try again.');
       }
 
@@ -440,19 +468,7 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
       }
     };
 
-    fetch('/api/bookings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bookingPayload),
-      signal: AbortSignal.timeout(15000),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(data?.error || 'Could not create booking. Please check availability and try again.');
-        }
-        return data;
-      })
+    postJsonWithRetry('/api/bookings', bookingPayload)
       .then(async (booking) => {
         await proceedWithPayfastCheckout(booking.id, booking);
       })

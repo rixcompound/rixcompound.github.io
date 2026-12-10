@@ -876,24 +876,31 @@ async function startServer() {
 
   // Create a pending booking
   app.post("/api/bookings", async (req, res) => {
-    const { name, email, phone, date, slot, bikeType, packageName, quantity, amount } = req.body;
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { name, email, phone, date, slot, bikeType, packageName, quantity, amount } = body;
 
-    if (!name || !email || !phone || !date || !slot || !bikeType || quantity === undefined || !amount) {
-      res.status(400).json({ error: "Missing required booking details" });
-      return;
-    }
+      if (!name || !email || !phone || !date || !slot || !bikeType || quantity === undefined || !amount) {
+        res.status(400).json({ error: "Missing required booking details" });
+        return;
+      }
 
-    const requestedSlots: string[] = Array.isArray(req.body.slots) && req.body.slots.length > 0 
-      ? req.body.slots 
-      : (slot ? slot.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        res.status(400).json({ error: "Invalid booking date format." });
+        return;
+      }
 
-    if (requestedSlots.length === 0) {
-      res.status(400).json({ error: "Please select at least one time slot." });
-      return;
-    }
+      const requestedSlots: string[] = Array.isArray(body.slots) && body.slots.length > 0 
+        ? body.slots 
+        : (typeof slot === "string" ? slot.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
 
-    // Validate Sunday maximum time constraint (closes 2:30 PM)
-    const [year, month, day] = date.split("-").map(Number);
+      if (requestedSlots.length === 0) {
+        res.status(400).json({ error: "Please select at least one time slot." });
+        return;
+      }
+
+      // Validate Sunday maximum time constraint (closes 2:30 PM)
+      const [year, month, day] = date.split("-").map(Number);
     const dayOfWeek = new Date(year, month - 1, day).getDay();
     for (const s of requestedSlots) {
       if (dayOfWeek === 0 && (s === "14:15" || s === "14:30" || s === "14:45")) {
@@ -1078,7 +1085,13 @@ async function startServer() {
       }
     }).catch((err) => console.error("Auto sync to Google Calendar error:", err));
 
-    res.status(201).json(newBooking);
+      res.status(201).json(newBooking);
+    } catch (err: any) {
+      console.error("Unhandled error in POST /api/bookings:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: err?.message || "Failed to create booking on server." });
+      }
+    }
   });
 
   // Retrieve a booking by ID
@@ -1223,85 +1236,92 @@ async function startServer() {
 
   // Prepare signed PayFast checkout payload on the server
   app.post("/api/payfast/checkout", async (req, res) => {
-    const rawBookingId = req.body?.bookingId;
-    if (typeof rawBookingId !== "string" || !rawBookingId.trim()) {
-      res.status(400).json({ error: "A valid bookingId is required." });
-      return;
-    }
-    const bookingId = rawBookingId.trim();
-
-    const { merchantId, merchantKey, passphrase, payfastBaseUrl } = getPayfastConfig();
-    if (!merchantId || !merchantKey) {
-      res.status(503).json({
-        error: "PayFast merchant key is not configured on the server. Please add PAYFAST_MERCHANT_KEY in Settings -> Secrets."
-      });
-      return;
-    }
-
-    let booking: Booking | null = null;
     try {
-      const fsBooking = await getBookingDirect(bookingId);
-      if (fsBooking) {
-        booking = fsBooking as any;
+      const rawBookingId = req.body?.bookingId;
+      if (typeof rawBookingId !== "string" || !rawBookingId.trim()) {
+        res.status(400).json({ error: "A valid bookingId is required." });
+        return;
       }
-    } catch (err) {
-      console.warn("Firestore lookup in /api/payfast/checkout failed:", err);
+      const bookingId = rawBookingId.trim();
+
+      const { merchantId, merchantKey, passphrase, payfastBaseUrl } = getPayfastConfig();
+      if (!merchantId || !merchantKey) {
+        res.status(503).json({
+          error: "PayFast merchant key is not configured on the server. Please add PAYFAST_MERCHANT_KEY (and PAYFAST_PASSPHRASE) in Settings -> Secrets."
+        });
+        return;
+      }
+
+      let booking: Booking | null = null;
+      try {
+        const fsBooking = await getBookingDirect(bookingId);
+        if (fsBooking) {
+          booking = fsBooking as any;
+        }
+      } catch (err) {
+        console.warn("Firestore lookup in /api/payfast/checkout failed:", err);
+      }
+
+      if (!booking) {
+        const localBookings = getBookings();
+        booking = localBookings.find((b) => b.id === bookingId) || null;
+      }
+
+      if (!booking) {
+        res.status(404).json({ error: "Booking not found." });
+        return;
+      }
+
+      const isPaid = booking.paid === true || (booking as any).paid === "true" || ((booking.paymentStatus || "").toUpperCase() === "COMPLETE");
+      if (isPaid) {
+        res.status(400).json({ error: "This booking has already been paid." });
+        return;
+      }
+
+      const forwardedProto = ((req.headers["x-forwarded-proto"] as string) || req.protocol || "https").split(",")[0].trim();
+      const forwardedHost = ((req.headers["x-forwarded-host"] as string) || req.get("host") || "").split(",")[0].trim();
+      const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
+      const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
+      const appOrigin = forwardedHost && !isLocalHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
+        ? `${safeProto}://${forwardedHost}`
+        : (process.env.APP_URL || (forwardedHost ? `${safeProto}://${forwardedHost}` : "http://localhost:3000")).replace(/\/+$/, "");
+
+      const nameParts = (booking.name || "").trim().split(/\s+/);
+      const firstName = nameParts[0] || "Guest";
+      const lastName = nameParts.slice(1).join(" ") || "Rider";
+
+      // Canonical PayFast Custom Integration field order
+      const rawFields: [string, string][] = [
+        ["merchant_id", merchantId],
+        ["merchant_key", merchantKey],
+        ["return_url", `${appOrigin}/?page=ticket&bookingId=${encodeURIComponent(booking.id)}`],
+        ["cancel_url", `${appOrigin}/?page=booking`],
+        ["notify_url", `${appOrigin}/api/payfast-itn`],
+        ["name_first", firstName],
+        ["name_last", lastName],
+        ["email_address", (booking.email || "").trim()],
+        ["m_payment_id", booking.id],
+        ["amount", Number(booking.amount).toFixed(2)],
+        ["item_name", `Rix Compound Booking - ${booking.date} (${booking.slot})`.slice(0, 100)],
+      ];
+
+      const activeFields: [string, string][] = rawFields
+        .filter(([, val]) => val !== undefined && val !== null && val.trim() !== "")
+        .map(([key, val]) => [key, val.trim()]);
+
+      const signature = computePayfastSignature(activeFields, passphrase);
+
+      res.json({
+        actionUrl: `${payfastBaseUrl}/eng/process`,
+        fields: activeFields,
+        signature,
+      });
+    } catch (err: any) {
+      console.error("Unhandled error in POST /api/payfast/checkout:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: err?.message || "Failed to prepare PayFast checkout." });
+      }
     }
-
-    if (!booking) {
-      const localBookings = getBookings();
-      booking = localBookings.find((b) => b.id === bookingId) || null;
-    }
-
-    if (!booking) {
-      res.status(404).json({ error: "Booking not found." });
-      return;
-    }
-
-    const isPaid = booking.paid === true || (booking as any).paid === "true" || ((booking.paymentStatus || "").toUpperCase() === "COMPLETE");
-    if (isPaid) {
-      res.status(400).json({ error: "This booking has already been paid." });
-      return;
-    }
-
-    const forwardedProto = ((req.headers["x-forwarded-proto"] as string) || req.protocol || "https").split(",")[0].trim();
-    const forwardedHost = ((req.headers["x-forwarded-host"] as string) || req.get("host") || "").split(",")[0].trim();
-    const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
-    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
-    const appOrigin = forwardedHost && !isLocalHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
-      ? `${safeProto}://${forwardedHost}`
-      : (process.env.APP_URL || (forwardedHost ? `${safeProto}://${forwardedHost}` : "http://localhost:3000")).replace(/\/+$/, "");
-
-    const nameParts = (booking.name || "").trim().split(/\s+/);
-    const firstName = nameParts[0] || "Guest";
-    const lastName = nameParts.slice(1).join(" ") || "Rider";
-
-    // Canonical PayFast Custom Integration field order
-    const rawFields: [string, string][] = [
-      ["merchant_id", merchantId],
-      ["merchant_key", merchantKey],
-      ["return_url", `${appOrigin}/?page=ticket&bookingId=${encodeURIComponent(booking.id)}`],
-      ["cancel_url", `${appOrigin}/?page=booking`],
-      ["notify_url", `${appOrigin}/api/payfast-itn`],
-      ["name_first", firstName],
-      ["name_last", lastName],
-      ["email_address", (booking.email || "").trim()],
-      ["m_payment_id", booking.id],
-      ["amount", Number(booking.amount).toFixed(2)],
-      ["item_name", `Rix Compound Booking - ${booking.date} (${booking.slot})`.slice(0, 100)],
-    ];
-
-    const activeFields: [string, string][] = rawFields
-      .filter(([, val]) => val !== undefined && val !== null && val.trim() !== "")
-      .map(([key, val]) => [key, val.trim()]);
-
-    const signature = computePayfastSignature(activeFields, passphrase);
-
-    res.json({
-      actionUrl: `${payfastBaseUrl}/eng/process`,
-      fields: activeFields,
-      signature,
-    });
   });
 
   // Confirm booking (admin-authorized manual confirmation only)
