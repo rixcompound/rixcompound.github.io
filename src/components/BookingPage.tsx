@@ -5,7 +5,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import CryptoJS from 'crypto-js';
 import { 
   Calendar, 
   Clock, 
@@ -24,7 +23,7 @@ import {
   Car
 } from 'lucide-react';
 import { navigateTo } from '../App';
-import { getAvailabilityDirect, createBookingDirect, STANDARD_SLOTS, KIDS_SLOTS } from '../lib/firebase';
+import { getAvailabilityDirect, STANDARD_SLOTS, KIDS_SLOTS } from '../lib/firebase';
 import WeatherWidget from './WeatherWidget';
 
 export const VEHICLE_IMAGES = {
@@ -362,8 +361,8 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
       paid: false,
     };
 
-    const proceedWithBookingId = (bookingId: string) => {
-      const localBooking = {
+    const proceedWithPayfastCheckout = async (bookingId: string, createdBooking?: any) => {
+      const localBooking = createdBooking || {
         id: bookingId,
         name,
         email,
@@ -389,64 +388,34 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
         console.error('Failed to write to localStorage:', e);
       }
 
-      // Form post payload to Payfast Sandbox
+      const checkoutRes = await fetch('/api/payfast/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId }),
+      });
+
+      const checkoutData = await checkoutRes.json().catch(() => null);
+      if (!checkoutRes.ok || !checkoutData?.actionUrl || !Array.isArray(checkoutData?.fields) || !checkoutData?.signature) {
+        throw new Error(checkoutData?.error || 'Could not initialize PayFast checkout. Please try again.');
+      }
+
+      // Submit server-signed form POST payload to PayFast
       const payfastForm = document.createElement('form');
       payfastForm.method = 'POST';
-      payfastForm.action = 'https://sandbox.payfast.co.za/eng/process';
+      payfastForm.action = checkoutData.actionUrl;
 
-      const fields: Record<string, string> = {
-        merchant_id: '10051106',
-        merchant_key: 'w3q3a42d6my8m',
-        return_url: `${window.location.origin}/?page=ticket&bookingId=${bookingId}`,
-        cancel_url: `${window.location.origin}/?page=booking`,
-        notify_url: `${window.location.origin}/api/payfast-itn`,
-        name_first: name.split(' ')[0] || 'Guest',
-        name_last: name.split(' ').slice(1).join(' ') || 'Rider',
-        email_address: email,
-        m_payment_id: bookingId,
-        amount: getPrice().toFixed(2),
-        item_name: `Rix Compound Booking - ${date} (${selectedSlots.join(', ')})`.slice(0, 100),
-      };
-
-      const activeFields: Record<string, string> = {};
-      Object.entries(fields).forEach(([key, val]) => {
-        if (val !== undefined && val !== null && val.trim() !== '') {
-          activeFields[key] = val.trim();
-        }
-      });
-
-      const sortedKeys = Object.keys(activeFields).sort();
-
-      const payfastEncode = (str: string) => {
-        return encodeURIComponent(str)
-          .replace(/%20/g, '+')
-          .replace(/!/g, '%21')
-          .replace(/'/g, '%27')
-          .replace(/\(/g, '%28')
-          .replace(/\)/g, '%29')
-          .replace(/\*/g, '%2A');
-      };
-
-      let pfOutput = "";
-      sortedKeys.forEach((key) => {
-        pfOutput += `${key}=${payfastEncode(activeFields[key])}&`;
-      });
-      let signatureString = pfOutput.slice(0, -1);
-
-      const signature = CryptoJS.MD5(signatureString).toString();
-
-      sortedKeys.forEach((key) => {
+      (checkoutData.fields as [string, string][]).forEach(([key, val]) => {
         const input = document.createElement('input');
         input.type = 'hidden';
         input.name = key;
-        input.value = activeFields[key];
+        input.value = val;
         payfastForm.appendChild(input);
       });
 
       const sigInput = document.createElement('input');
       sigInput.type = 'hidden';
       sigInput.name = 'signature';
-      sigInput.value = signature;
+      sigInput.value = checkoutData.signature;
       payfastForm.appendChild(sigInput);
 
       document.body.appendChild(payfastForm);
@@ -458,28 +427,20 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bookingPayload),
     })
-      .then((res) => {
-        if (!res.ok) throw new Error('API failed');
-        return res.json();
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || 'Could not create booking. Please check availability and try again.');
+        }
+        return data;
       })
       .then(async (booking) => {
-        try {
-          await createBookingDirect(booking.id, bookingPayload);
-        } catch (fsErr) {
-          console.warn('Sync to Firestore on API success failed:', fsErr);
-        }
-        proceedWithBookingId(booking.id);
+        await proceedWithPayfastCheckout(booking.id, booking);
       })
-      .catch(async (err) => {
-        console.warn('Backend booking failed, trying client-side Firestore creation:', err);
-        const fallbackId = 'rix-' + Math.random().toString(36).substring(2, 9).toUpperCase();
-        try {
-          await createBookingDirect(fallbackId, bookingPayload);
-          proceedWithBookingId(fallbackId);
-        } catch (fbErr) {
-          console.error('Firestore save also failed, proceeding with localStorage fallback only:', fbErr);
-          proceedWithBookingId(fallbackId);
-        }
+      .catch((err) => {
+        console.error('Booking or PayFast checkout failed:', err);
+        setError(err instanceof Error ? err.message : 'Unable to proceed to PayFast checkout. Please try again.');
+        setSubmitting(false);
       });
   };
 

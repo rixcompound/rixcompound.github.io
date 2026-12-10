@@ -16,7 +16,7 @@ import {
   ShieldCheck 
 } from 'lucide-react';
 import { navigateTo } from '../App';
-import { getBookingDirect, confirmBookingDirect, parseSafeTime } from '../lib/firebase';
+import { getBookingDirect } from '../lib/firebase';
 
 interface Booking {
   id: string;
@@ -46,43 +46,28 @@ export default function TicketPage({ bookingId }: TicketPageProps) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Helper to confirm payment across both Firestore & Server
-  const confirmPaymentNow = async (targetBooking?: Booking | null) => {
+  // Refresh booking status from Server & Firestore (updated by PayFast ITN)
+  const refreshPaymentStatus = async () => {
     if (!bookingId) return;
     setConfirming(true);
     try {
-      let localData: any = null;
-      try {
-        const stored = localStorage.getItem(`rix_booking_${bookingId}`);
-        if (stored) {
-          localData = JSON.parse(stored);
+      const res = await fetch(`/api/bookings/${bookingId}`);
+      if (res.ok) {
+        const freshData = await res.json();
+        setBooking(freshData);
+        if (freshData?.paid) {
+          try {
+            localStorage.setItem(`rix_booking_${bookingId}`, JSON.stringify(freshData));
+          } catch (e) {}
         }
-      } catch (e) {}
-
-      const mergedPayload = targetBooking || booking || localData;
-
-      // 1. Direct Firestore confirmation
-      await confirmBookingDirect(bookingId, mergedPayload || undefined);
-
-      // 2. Server confirmation
-      await fetch(`/api/bookings/${bookingId}/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingData: mergedPayload })
-      }).catch((e) => console.warn('API confirm in TicketPage failed:', e));
-
-      // 3. Sync to localStorage
-      try {
-        if (localData) {
-          localData.paid = true;
-          localStorage.setItem(`rix_booking_${bookingId}`, JSON.stringify(localData));
-        }
-      } catch (e) {}
-
-      // 4. Update UI
-      setBooking((prev) => (prev ? { ...prev, paid: true } : (mergedPayload ? { ...mergedPayload, paid: true } : null)));
-    } catch (err: any) {
-      console.error('Error confirming payment:', err);
+        return;
+      }
+      const direct = await getBookingDirect(bookingId);
+      if (direct) {
+        setBooking(direct as any);
+      }
+    } catch (err) {
+      console.error('Error refreshing payment status:', err);
     } finally {
       setConfirming(false);
     }
@@ -95,21 +80,14 @@ export default function TicketPage({ bookingId }: TicketPageProps) {
       return;
     }
 
-    // Auto-confirm if coming from payment redirect
-    const urlParams = new URLSearchParams(window.location.search);
-    const isPaymentReturn = urlParams.get('page') === 'ticket';
-
     // Query booking details from server & Firestore
     fetch(`/api/bookings/${bookingId}`)
       .then((res) => {
         if (!res.ok) throw new Error('Booking could not be retrieved from server.');
         return res.json();
       })
-      .then(async (data) => {
+      .then((data) => {
         setBooking(data);
-        if (isPaymentReturn && !data.paid) {
-          await confirmPaymentNow(data);
-        }
       })
       .catch(async (err) => {
         console.warn('Backend query failed, trying direct Firestore client fetch:', err);
@@ -117,9 +95,6 @@ export default function TicketPage({ bookingId }: TicketPageProps) {
           const directBooking = await getBookingDirect(bookingId);
           if (directBooking) {
             setBooking(directBooking as any);
-            if (isPaymentReturn && !directBooking.paid) {
-              await confirmPaymentNow(directBooking as any);
-            }
           } else {
             throw new Error('Not found in Firestore');
           }
@@ -135,9 +110,6 @@ export default function TicketPage({ bookingId }: TicketPageProps) {
             try {
               const parsed = JSON.parse(stored);
               setBooking(parsed);
-              if (isPaymentReturn) {
-                await confirmPaymentNow(parsed);
-              }
             } catch (e) {
               console.error('Failed to parse stored booking:', e);
               setError('Could not load the booking. However, if your payment was successful, your slot has been reserved.');
@@ -230,15 +202,15 @@ export default function TicketPage({ bookingId }: TicketPageProps) {
           Payment <span className="text-blue-400">Verification</span>
         </h1>
         <p className="text-zinc-300 text-xs sm:text-sm max-w-md leading-relaxed mb-6 font-sans">
-          Booking Reference: <span className="text-blue-400 font-mono font-bold">{booking.id}</span>. If you just completed your payment on PayFast, click below to confirm and activate your admission pass immediately.
+          Booking Reference: <span className="text-blue-400 font-mono font-bold">{booking.id}</span>. We are confirming your PayFast payment notification automatically. Once PayFast confirms, your admission pass will appear here.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-center">
           <button
-            onClick={() => confirmPaymentNow(booking)}
+            onClick={refreshPaymentStatus}
             disabled={confirming}
             className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-mono font-black uppercase text-xs tracking-wider cursor-pointer border-2 border-blue-500 shadow-lg shadow-blue-500/20 active:scale-95 transition-all"
           >
-            {confirming ? "Activating Admission Pass..." : "Verify & Activate Paid Ticket"}
+            {confirming ? "Checking Payment Status..." : "Refresh Payment Status"}
           </button>
           <button
             onClick={() => navigateTo('home')}

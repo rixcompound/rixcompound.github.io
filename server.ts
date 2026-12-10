@@ -1,6 +1,7 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
 import { 
@@ -1014,6 +1015,21 @@ async function startServer() {
       }
     }
 
+    const gkQty = Number(req.body.goKartQty || 0);
+    const mbQty = Number(req.body.miniBikeQty || 0);
+    const pbQty = Number(req.body.pitBikeQty || 0);
+    const qbQty = Number(req.body.quadBikeQty || 0);
+
+    let canonicalAmount = Number(amount);
+    if (bikeType === "Mixed" && pbQty === 0 && qbQty === 0 && (gkQty > 0 || mbQty > 0)) {
+      canonicalAmount = 280 * (gkQty + mbQty) * requestedSlots.length;
+    }
+
+    if (!Number.isFinite(canonicalAmount) || canonicalAmount <= 0) {
+      res.status(400).json({ error: "Invalid booking amount." });
+      return;
+    }
+
     // Generate custom booking ID
     const bookingId = `BK-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -1029,11 +1045,11 @@ async function startServer() {
       bikeType,
       packageName,
       quantity: Number(quantity),
-      pitBikeQty: req.body.pitBikeQty ? Number(req.body.pitBikeQty) : undefined,
-      quadBikeQty: req.body.quadBikeQty ? Number(req.body.quadBikeQty) : undefined,
-      goKartQty: req.body.goKartQty ? Number(req.body.goKartQty) : undefined,
-      miniBikeQty: req.body.miniBikeQty ? Number(req.body.miniBikeQty) : undefined,
-      amount: Number(amount),
+      pitBikeQty: pbQty || undefined,
+      quadBikeQty: qbQty || undefined,
+      goKartQty: gkQty || undefined,
+      miniBikeQty: mbQty || undefined,
+      amount: canonicalAmount,
       paid: false,
       createdAt: new Date().toISOString(),
     };
@@ -1171,8 +1187,128 @@ async function startServer() {
     res.json(results);
   });
 
-  // Confirm booking (fallback success redirect handler)
+  // PayFast configuration & signature helpers
+  const getPayfastConfig = () => {
+    const merchantId = (process.env.PAYFAST_MERCHANT_ID || "37096219").trim();
+    const merchantKey = (process.env.PAYFAST_MERCHANT_KEY || "").trim();
+    const passphrase = (process.env.PAYFAST_PASSPHRASE || "").trim();
+    const explicitMode = (process.env.PAYFAST_MODE || "").trim().toLowerCase();
+    const isSandbox = explicitMode === "sandbox" || (!explicitMode && merchantId.startsWith("100"));
+    const payfastBaseUrl = isSandbox ? "https://sandbox.payfast.co.za" : "https://www.payfast.co.za";
+    return { merchantId, merchantKey, passphrase, isSandbox, payfastBaseUrl };
+  };
+
+  const payfastEncode = (str: string) =>
+    encodeURIComponent(str.trim())
+      .replace(/%20/g, "+")
+      .replace(/!/g, "%21")
+      .replace(/'/g, "%27")
+      .replace(/\(/g, "%28")
+      .replace(/\)/g, "%29")
+      .replace(/\*/g, "%2A");
+
+  const computePayfastSignature = (entries: [string, string][], passphrase?: string) => {
+    let pfOutput = entries
+      .filter(([, val]) => val !== undefined && val !== null && val.trim() !== "")
+      .map(([key, val]) => `${key}=${payfastEncode(val)}`)
+      .join("&");
+
+    if (passphrase && passphrase.trim() !== "") {
+      pfOutput += `&passphrase=${payfastEncode(passphrase)}`;
+    }
+
+    return crypto.createHash("md5").update(pfOutput).digest("hex");
+  };
+
+  // Prepare signed PayFast checkout payload on the server
+  app.post("/api/payfast/checkout", async (req, res) => {
+    const rawBookingId = req.body?.bookingId;
+    if (typeof rawBookingId !== "string" || !rawBookingId.trim()) {
+      res.status(400).json({ error: "A valid bookingId is required." });
+      return;
+    }
+    const bookingId = rawBookingId.trim();
+
+    const { merchantId, merchantKey, passphrase, payfastBaseUrl } = getPayfastConfig();
+    if (!merchantId || !merchantKey) {
+      res.status(503).json({
+        error: "PayFast merchant key is not configured on the server. Please add PAYFAST_MERCHANT_KEY in Settings -> Secrets."
+      });
+      return;
+    }
+
+    let booking: Booking | null = null;
+    try {
+      const fsBooking = await getBookingDirect(bookingId);
+      if (fsBooking) {
+        booking = fsBooking as any;
+      }
+    } catch (err) {
+      console.warn("Firestore lookup in /api/payfast/checkout failed:", err);
+    }
+
+    if (!booking) {
+      const localBookings = getBookings();
+      booking = localBookings.find((b) => b.id === bookingId) || null;
+    }
+
+    if (!booking) {
+      res.status(404).json({ error: "Booking not found." });
+      return;
+    }
+
+    const isPaid = booking.paid === true || (booking as any).paid === "true" || ((booking.paymentStatus || "").toUpperCase() === "COMPLETE");
+    if (isPaid) {
+      res.status(400).json({ error: "This booking has already been paid." });
+      return;
+    }
+
+    const forwardedProto = ((req.headers["x-forwarded-proto"] as string) || req.protocol || "https").split(",")[0].trim();
+    const forwardedHost = ((req.headers["x-forwarded-host"] as string) || req.get("host") || "").split(",")[0].trim();
+    const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
+    const appOrigin = forwardedHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
+      ? `${safeProto}://${forwardedHost}`
+      : (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+
+    const nameParts = (booking.name || "").trim().split(/\s+/);
+    const firstName = nameParts[0] || "Guest";
+    const lastName = nameParts.slice(1).join(" ") || "Rider";
+
+    // Canonical PayFast Custom Integration field order
+    const rawFields: [string, string][] = [
+      ["merchant_id", merchantId],
+      ["merchant_key", merchantKey],
+      ["return_url", `${appOrigin}/?page=ticket&bookingId=${encodeURIComponent(booking.id)}`],
+      ["cancel_url", `${appOrigin}/?page=booking`],
+      ["notify_url", `${appOrigin}/api/payfast-itn`],
+      ["name_first", firstName],
+      ["name_last", lastName],
+      ["email_address", (booking.email || "").trim()],
+      ["m_payment_id", booking.id],
+      ["amount", Number(booking.amount).toFixed(2)],
+      ["item_name", `Rix Compound Booking - ${booking.date} (${booking.slot})`.slice(0, 100)],
+    ];
+
+    const activeFields: [string, string][] = rawFields
+      .filter(([, val]) => val !== undefined && val !== null && val.trim() !== "")
+      .map(([key, val]) => [key, val.trim()]);
+
+    const signature = computePayfastSignature(activeFields, passphrase);
+
+    res.json({
+      actionUrl: `${payfastBaseUrl}/eng/process`,
+      fields: activeFields,
+      signature,
+    });
+  });
+
+  // Confirm booking (admin-authorized manual confirmation only)
   app.post("/api/bookings/:id/confirm", async (req, res) => {
+    const { username, passcode } = req.query;
+    if (!isAdminAuthorized(username, passcode)) {
+      res.status(401).json({ error: "Unauthorized. Payment confirmation requires PayFast ITN or admin authorization." });
+      return;
+    }
     const { id } = req.params;
     
     let booking: Booking | null = null;
@@ -1505,23 +1641,72 @@ async function startServer() {
     "3.163.233.237", "3.163.246.237", "3.163.240.237"
   ];
 
-  // Payfast ITN endpoint
+  // Payfast ITN endpoint (verifies merchant_id, MD5 signature, gross amount, and PayFast server validation)
   app.post("/api/payfast-itn", async (req, res) => {
     const rawForwarded = req.headers["x-forwarded-for"];
     const clientIp = (typeof rawForwarded === "string" ? rawForwarded.split(",")[0] : req.socket.remoteAddress || "").trim();
     const isWhitelisted = PAYFAST_AWS_IPS.includes(clientIp);
 
-    // Payfast posts information about transaction
-    const { m_payment_id, payment_status, merchant_id } = req.body;
+    const { merchantId: configuredMerchantId, passphrase, payfastBaseUrl } = getPayfastConfig();
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const { m_payment_id, payment_status, merchant_id, amount_gross, signature } = body;
 
-    console.log(`[Payfast ITN] Received payload from IP ${clientIp} (whitelisted AWS IP: ${isWhitelisted}):`, req.body);
+    console.log(`[Payfast ITN] Received payload from IP ${clientIp} (whitelisted AWS IP: ${isWhitelisted}) for ${m_payment_id || "unknown"}`);
 
-    if (merchant_id && merchant_id !== "37096219") {
-      console.warn(`[Payfast ITN] Warning: ITN payload merchant_id ${merchant_id} differs from configured 37096219`);
+    if (!m_payment_id || typeof m_payment_id !== "string") {
+      res.status(400).send("No payment ID provided");
+      return;
     }
 
-    if (!m_payment_id) {
-      res.status(400).send("No payment ID provided");
+    if (!merchant_id || String(merchant_id).trim() !== configuredMerchantId) {
+      console.warn(`[Payfast ITN] Rejected: merchant_id ${merchant_id} does not match configured ${configuredMerchantId}`);
+      res.status(400).send("Invalid merchant_id");
+      return;
+    }
+
+    if (!signature || typeof signature !== "string") {
+      console.warn("[Payfast ITN] Rejected: missing signature");
+      res.status(400).send("Missing signature");
+      return;
+    }
+
+    // Verify ITN MD5 signature (check received key order and sorted order)
+    const receivedEntries: [string, string][] = Object.entries(body)
+      .filter(([key, val]) => key !== "signature" && val !== undefined && val !== null && String(val).trim() !== "")
+      .map(([key, val]) => [key, String(val).trim()]);
+
+    const sortedEntries: [string, string][] = [...receivedEntries].sort(([a], [b]) => a.localeCompare(b));
+    const expectedSigOrdered = computePayfastSignature(receivedEntries, passphrase);
+    const expectedSigSorted = computePayfastSignature(sortedEntries, passphrase);
+    const normalizedSig = signature.trim().toLowerCase();
+
+    if (normalizedSig !== expectedSigOrdered && normalizedSig !== expectedSigSorted) {
+      console.warn(`[Payfast ITN] Rejected: signature mismatch for booking ${m_payment_id}`);
+      res.status(400).send("Signature mismatch");
+      return;
+    }
+
+    // Server-to-server validation against PayFast (/eng/query/validate)
+    const validationBody = receivedEntries
+      .map(([key, val]) => `${key}=${payfastEncode(val)}`)
+      .join("&");
+
+    try {
+      const validateRes = await fetch(`${payfastBaseUrl}/eng/query/validate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: validationBody,
+        signal: AbortSignal.timeout(8000),
+      });
+      const validateText = (await validateRes.text()).trim();
+      if (!validateRes.ok || validateText !== "VALID") {
+        console.warn(`[Payfast ITN] Rejected by PayFast validation server (${validateRes.status}): ${validateText}`);
+        res.status(400).send("Invalid PayFast transaction");
+        return;
+      }
+    } catch (validateErr) {
+      console.error("[Payfast ITN] Server validation request failed:", validateErr);
+      res.status(502).send("Unable to validate PayFast transaction");
       return;
     }
 
@@ -1540,6 +1725,14 @@ async function startServer() {
 
     if (!booking && localIdx === -1) {
       res.status(404).send("Booking not found");
+      return;
+    }
+
+    const targetBooking = booking || bookings[localIdx];
+    const parsedGross = parseFloat(String(amount_gross ?? ""));
+    if (!Number.isFinite(parsedGross) || Math.abs(parsedGross - Number(targetBooking.amount)) > 0.01) {
+      console.warn(`[Payfast ITN] Rejected: amount_gross ${amount_gross} does not match booking amount ${targetBooking.amount}`);
+      res.status(400).send("Amount mismatch");
       return;
     }
 
