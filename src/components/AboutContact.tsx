@@ -154,7 +154,7 @@ export default function AboutContact() {
               Contact Us
             </h3>
             <p className="text-xs sm:text-sm text-zinc-200 font-sans leading-relaxed mb-4 sm:mb-5 font-bold">
-              Need to check weather conditions, live track availability, or arrange custom private groups? Chat with us directly on WhatsApp.
+              Need to check weather conditions or live track status before heading over? Chat with us directly on WhatsApp.
             </p>
 
             <a 

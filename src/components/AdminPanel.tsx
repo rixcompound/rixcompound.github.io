@@ -30,6 +30,7 @@ import {
 import { navigateTo } from '../App';
 import { motion } from 'motion/react';
 import { STANDARD_SLOTS, KIDS_SLOTS, SiteNotice } from '../lib/firebase';
+import { apiUrl, getBackendOrigin } from '../lib/api';
 
 const ALL_TRACK_SLOTS = Array.from(new Set([...STANDARD_SLOTS, ...KIDS_SLOTS])).sort();
 
@@ -161,7 +162,7 @@ export default function AdminPanel() {
 
   const fetchSiteNotice = async () => {
     try {
-      const res = await fetch('/api/notice');
+      const res = await fetch(apiUrl('/api/notice'));
       if (res.ok) {
         const data = await res.json();
         setActiveNotice(data.notice || null);
@@ -197,7 +198,7 @@ export default function AdminPanel() {
 
     let savedNotice: SiteNotice | null = null;
     try {
-      const res = await fetch(`/api/admin/notice?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`, {
+      const res = await fetch(apiUrl(`/api/admin/notice?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: trimmed })
@@ -236,7 +237,7 @@ export default function AdminPanel() {
     const activePass = (passcode || safeLocalStorage.getItem('rix_admin_passcode') || '').trim();
 
     try {
-      await fetch(`/api/admin/notice/delete?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`, {
+      await fetch(apiUrl(`/api/admin/notice/delete?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`), {
         method: 'POST'
       });
     } catch (err) {
@@ -263,7 +264,7 @@ export default function AdminPanel() {
     const activePass = (passcode || safeLocalStorage.getItem('rix_admin_passcode') || '').trim();
 
     try {
-      const res = await fetch(`/api/admin/closed-dates?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`);
+      const res = await fetch(apiUrl(`/api/admin/closed-dates?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`));
       if (res.ok) {
         const data = await res.json();
         setClosedDays(data);
@@ -303,7 +304,7 @@ export default function AdminPanel() {
     const activePass = (passcode || safeLocalStorage.getItem('rix_admin_passcode') || '').trim();
 
     try {
-      const res = await fetch(`/api/admin/closed-dates?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`, {
+      const res = await fetch(apiUrl(`/api/admin/closed-dates?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -370,7 +371,7 @@ export default function AdminPanel() {
     const activePass = (passcode || safeLocalStorage.getItem('rix_admin_passcode') || '').trim();
 
     try {
-      const res = await fetch(`/api/admin/closed-dates/delete?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`, {
+      const res = await fetch(apiUrl(`/api/admin/closed-dates/delete?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date: dateToReopen })
@@ -512,7 +513,7 @@ export default function AdminPanel() {
     }
 
     try {
-      const res = await fetch(`/api/admin/bookings?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`);
+      const res = await fetch(apiUrl(`/api/admin/bookings?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`));
       if (res.ok) {
         const data = await res.json();
         setBookings(data);
@@ -582,7 +583,7 @@ export default function AdminPanel() {
     };
 
     try {
-      const res = await fetch(`/api/admin/bookings?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`, {
+      const res = await fetch(apiUrl(`/api/admin/bookings?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -630,7 +631,7 @@ export default function AdminPanel() {
   const fetchCalendarStatus = () => {
     const activeUser = (username || safeLocalStorage.getItem('rix_admin_username') || '').trim();
     const activePass = (passcode || safeLocalStorage.getItem('rix_admin_passcode') || '').trim();
-    fetch(`/api/admin/calendar-status?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`)
+    fetch(apiUrl(`/api/admin/calendar-status?username=${encodeURIComponent(activeUser)}&passcode=${encodeURIComponent(activePass)}`))
       .then((res) => {
         if (!res.ok) throw new Error('Not available');
         return res.json();
@@ -671,7 +672,7 @@ export default function AdminPanel() {
     const cleanPass = passcode.trim();
 
     try {
-      const res = await fetch(`/api/admin/bookings/${id}/toggle-paid?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`, { method: 'POST' });
+      const res = await fetch(apiUrl(`/api/admin/bookings/${id}/toggle-paid?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`), { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
@@ -704,7 +705,7 @@ export default function AdminPanel() {
     const cleanPass = passcode.trim();
 
     try {
-      const res = await fetch(`/api/admin/bookings/${id}/delete?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`, { method: 'POST' });
+      const res = await fetch(apiUrl(`/api/admin/bookings/${id}/delete?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`), { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
@@ -735,7 +736,7 @@ export default function AdminPanel() {
   const handleSyncCalendar = (id: string) => {
     const cleanUser = username.trim();
     const cleanPass = passcode.trim();
-    fetch(`/api/admin/bookings/${id}/sync-calendar?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`, { method: 'POST' })
+    fetch(apiUrl(`/api/admin/bookings/${id}/sync-calendar?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`), { method: 'POST' })
       .then((res) => {
         if (!res.ok) throw new Error('Calendar synchronization failed');
         return res.json();
@@ -763,7 +764,7 @@ export default function AdminPanel() {
     const cleanUser = username.trim();
     const cleanPass = passcode.trim();
 
-    fetch(`/api/admin/set-calendar-token?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`, {
+    fetch(apiUrl(`/api/admin/set-calendar-token?username=${encodeURIComponent(cleanUser)}&passcode=${encodeURIComponent(cleanPass)}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accessToken: customToken, linkedEmail: "rixcompound@gmail.com" })
@@ -1672,8 +1673,9 @@ export default function AdminPanel() {
 
         {/* TAB 3: CONFIG */}
         {adminTab === 'config' && (() => {
-          const calendarHttpUrl = typeof window !== 'undefined' ? `${window.location.origin}/api/calendar.ics` : '';
-          const calendarWebcalUrl = typeof window !== 'undefined' ? `${window.location.origin.replace(/^http/, 'webcal')}/api/calendar.ics` : '';
+          const backendOrigin = getBackendOrigin();
+          const calendarHttpUrl = backendOrigin ? `${backendOrigin}/api/calendar.ics` : '';
+          const calendarWebcalUrl = backendOrigin ? `${backendOrigin.replace(/^http/, 'webcal')}/api/calendar.ics` : '';
 
           const handleCopyFeed = () => {
             if (navigator.clipboard && calendarHttpUrl) {

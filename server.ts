@@ -45,7 +45,7 @@ interface Booking {
   syncedToCalendar?: boolean;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const BOOKINGS_FILE = path.join(process.cwd(), "bookings.json");
 const CALENDAR_TOKEN_FILE = path.join(process.cwd(), "calendar-token.json");
 
@@ -563,6 +563,46 @@ async function startServer() {
   // Parse JSON and form-urlencoded payloads (Payfast sends form URL encoded data for ITN)
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+
+  // Allowlist of trusted frontend origins (GitHub Pages + custom domain + current app origin)
+  const isAllowedFrontendOrigin = (origin?: string): string | null => {
+    if (!origin || typeof origin !== "string") return null;
+    const normalized = origin.trim().replace(/\/+$/, "");
+    const allowedExact = new Set<string>([
+      "https://irphoto.co.za",
+      "https://www.irphoto.co.za",
+      "https://rixcompound.co.za",
+      "https://www.rixcompound.co.za",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+    ]);
+    if (process.env.APP_URL) {
+      allowedExact.add(process.env.APP_URL.trim().replace(/\/+$/, ""));
+    }
+    if (allowedExact.has(normalized)) {
+      return normalized;
+    }
+    if (/^https:\/\/[a-zA-Z0-9-]+\.github\.io$/.test(normalized)) {
+      return normalized;
+    }
+    return null;
+  };
+
+  // Scoped CORS support for API routes when frontend is served from GitHub Pages or custom domain
+  app.use("/api", (req, res, next) => {
+    const allowedOrigin = isAllowedFrontendOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    }
+    if (req.method === "OPTIONS" && req.path !== "/calendar.ics") {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
 
   // API Routes
 
@@ -1282,9 +1322,11 @@ async function startServer() {
       const forwardedHost = ((req.headers["x-forwarded-host"] as string) || req.get("host") || "").split(",")[0].trim();
       const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
       const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
-      const appOrigin = forwardedHost && !isLocalHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
+      const backendOrigin = forwardedHost && !isLocalHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
         ? `${safeProto}://${forwardedHost}`
         : (process.env.APP_URL || (forwardedHost ? `${safeProto}://${forwardedHost}` : "http://localhost:3000")).replace(/\/+$/, "");
+
+      const frontendOrigin = isAllowedFrontendOrigin(req.headers.origin) || backendOrigin;
 
       const nameParts = (booking.name || "").trim().split(/\s+/);
       const firstName = nameParts[0] || "Guest";
@@ -1294,9 +1336,9 @@ async function startServer() {
       const rawFields: [string, string][] = [
         ["merchant_id", merchantId],
         ["merchant_key", merchantKey],
-        ["return_url", `${appOrigin}/?page=ticket&bookingId=${encodeURIComponent(booking.id)}`],
-        ["cancel_url", `${appOrigin}/?page=booking`],
-        ["notify_url", `${appOrigin}/api/payfast-itn`],
+        ["return_url", `${frontendOrigin}/?page=ticket&bookingId=${encodeURIComponent(booking.id)}`],
+        ["cancel_url", `${frontendOrigin}/?page=booking`],
+        ["notify_url", `${backendOrigin}/api/payfast-itn`],
         ["name_first", firstName],
         ["name_last", lastName],
         ["email_address", (booking.email || "").trim()],

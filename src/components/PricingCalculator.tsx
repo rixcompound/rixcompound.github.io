@@ -1,6 +1,5 @@
 import React from 'react';
-import { Calendar } from 'lucide-react';
-import { navigateTo } from '../App';
+import { MapPin } from 'lucide-react';
 import { getShuffledPhoto } from '../lib/backgroundPhotos';
 
 export default function PricingCalculator() {
@@ -11,17 +10,17 @@ export default function PricingCalculator() {
       item: "Off-Road Go Kart (70cc Kids) • 4 Available",
       price: "R280",
       duration: "per 15 min session",
-      note: "70cc off-road go kart for kids.",
-      tag: "Online Booking Available",
-      tagColor: "bg-blue-950/80 border-blue-500 text-blue-300"
+      note: "70cc off-road go kart for kids. First come, first served — pay on-site at the track.",
+      tag: "First Come, First Served",
+      tagColor: "bg-red-950/80 border-red-500 text-red-300"
     },
     {
       item: "Mini Bike Rental (70cc) • 2 Available",
       price: "R280",
       duration: "per 15 min session",
-      note: "70cc mini bike.",
-      tag: "Online Booking Available",
-      tagColor: "bg-blue-950/80 border-blue-500 text-blue-300"
+      note: "70cc mini bike. First come, first served — pay on-site at the track.",
+      tag: "First Come, First Served",
+      tagColor: "bg-red-950/80 border-red-500 text-red-300"
     },
     {
       item: "Pit Bike Rental (110cc Semi-Auto or CRF80 Clutch) • 10 Available",
@@ -35,7 +34,7 @@ export default function PricingCalculator() {
       item: "Quad Bike Rental (80cc Quad) • 3 Available",
       price: "R300",
       duration: "per 30 min session",
-      note: "80cc quad bike.",
+      note: "80cc quad bike. First come, first served — pay on-site at the track.",
       tag: "First Come, First Served",
       tagColor: "bg-red-950/80 border-red-500 text-red-300"
     },
@@ -43,7 +42,7 @@ export default function PricingCalculator() {
       item: "Bring Your Own Bike/Pit Bike",
       price: "R150",
       duration: "per day",
-      note: "Pay on-site at the track gate. No online booking required. Show up and ride during open hours.",
+      note: "Pay on-site at the track gate. No booking required — show up and ride during open hours.",
       tag: "Walk-In On-Site",
       tagColor: "bg-zinc-800 border-zinc-600 text-zinc-300"
     }
@@ -76,8 +75,8 @@ export default function PricingCalculator() {
             <h3 className="font-sans text-sm sm:text-base uppercase tracking-wider text-white font-black">
               Standard Compound Rates
             </h3>
-            <span className="text-[10px] sm:text-xs font-mono text-zinc-400 font-bold uppercase">
-              Pit & Quads: First Come, First Served • Go Karts & Mini Bikes: Online Booking
+            <span className="text-[10px] sm:text-xs font-mono text-zinc-300 font-bold uppercase">
+              All Activities: Strictly First Come, First Served • Pay On-Site
             </span>
           </div>
           <div className="divide-y divide-zinc-800 font-sans">
@@ -89,21 +88,9 @@ export default function PricingCalculator() {
                       {rate.item}
                     </h4>
                     {rate.tag && (
-                      rate.tag === "Online Booking Available" ? (
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('booking')}
-                          className={`px-2 py-0.5 border text-[9px] font-mono uppercase font-bold tracking-wider ${rate.tagColor} hover:bg-blue-600 hover:text-white hover:border-blue-400 transition-all cursor-pointer inline-flex items-center gap-1 group shadow-sm`}
-                          title="Click to Book Online Now"
-                        >
-                          <span>{rate.tag}</span>
-                          <span className="text-[10px] group-hover:translate-x-0.5 transition-transform font-bold">→</span>
-                        </button>
-                      ) : (
-                        <span className={`px-2 py-0.5 border text-[9px] font-mono uppercase font-bold tracking-wider ${rate.tagColor}`}>
-                          {rate.tag}
-                        </span>
-                      )
+                      <span className={`px-2 py-0.5 border text-[9px] font-mono uppercase font-bold tracking-wider ${rate.tagColor}`}>
+                        {rate.tag}
+                      </span>
                     )}
                   </div>
                   <p className="text-xs sm:text-sm font-semibold text-zinc-300 mt-1 leading-relaxed">
@@ -123,18 +110,22 @@ export default function PricingCalculator() {
           </div>
         </div>
 
-        {/* CTA */}
+        {/* Walk-In & Pay On-Site Notice */}
         <div className="border sm:border-2 border-zinc-700 bg-zinc-900/90 p-4 sm:p-8 text-center max-w-xl mx-auto shadow-2xl">
           <p className="font-sans text-sm sm:text-base font-bold text-zinc-200 leading-relaxed mb-4 sm:mb-5">
-            Advance online bookings are exclusively for Kids Off-Road Go Karts &amp; Mini Bikes (R280 for 15 min). Pit bikes and Quad bikes are strictly first come, first served on-site (private bookings for pitbikes can be made by contacting Rix Compound directly)!
+            Rix Compound operates purely on a <strong className="text-white font-black">first come, first served</strong> basis across all activities — Go Karts, Mini Bikes, Pit Bikes, Quad Bikes, and BYOB. No online bookings needed: just arrive during open hours and pay on-site at the track.
           </p>
-          <button
-            onClick={() => navigateTo('booking')}
-            className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-sans font-black uppercase tracking-wider text-sm sm:text-base rounded-none transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-blue-500/20 border sm:border-2 border-blue-500"
+          <a
+            href="#about"
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById('about')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-3.5 bg-zinc-950 hover:bg-zinc-800 text-white font-sans font-black uppercase tracking-wider text-sm sm:text-base rounded-none transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer shadow-lg border sm:border-2 border-zinc-600 hover:border-brand"
           >
-            <Calendar className="w-4 h-4" />
-            <span>Book Go Karts & Mini Bikes Online</span>
-          </button>
+            <MapPin className="w-4 h-4 text-brand-light" />
+            <span>View Track Location &amp; Directions</span>
+          </a>
         </div>
 
       </div>

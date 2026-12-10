@@ -62,7 +62,7 @@ export default function Hero() {
               </span>
             </h1>
             <p className="mt-2 sm:mt-3 text-sm sm:text-base text-zinc-200 max-w-xl leading-relaxed font-sans font-bold drop-shadow-sm">
-              Bottelary Road&apos;s premier dirt track offering 5 thrilling activities: Off-Road Go Karts (Kids), Mini Bikes, Pit Bikes, Quad Bikes, and Bring Your Own Bike (BYOB) track access. Private bookings for pitbikes are also available by contacting Rix Compound directly!
+              Bottelary Road&apos;s premier dirt track offering 5 thrilling activities: Off-Road Go Karts (Kids), Mini Bikes, Pit Bikes, Quad Bikes, and Bring Your Own Bike (BYOB) track access. Purely first come, first served — simply arrive during open hours and pay on-site!
             </p>
           </div>
 
@@ -152,11 +152,11 @@ export default function Hero() {
               <div className="space-y-1 font-mono text-xs sm:text-sm font-bold uppercase tracking-wider">
                 <div className="text-red-400 flex items-center gap-2">
                   <span className="w-2 h-2 bg-red-500 flex-shrink-0" />
-                  <span>Pitbikes &amp; Quadbikes: First Come First Serve</span>
+                  <span>All Rides: Strictly First Come, First Served</span>
                 </div>
                 <div className="text-blue-400 flex items-center gap-2">
                   <span className="w-2 h-2 bg-blue-500 flex-shrink-0" />
-                  <span>Go Karts &amp; Mini Bikes: Online Booking</span>
+                  <span>Pay On-Site Only • No Online Booking Required</span>
                 </div>
               </div>
             </div>

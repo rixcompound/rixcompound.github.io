@@ -12,75 +12,42 @@ import Track from './components/Track';
 import PricingCalculator from './components/PricingCalculator';
 import EventsGallery from './components/EventsGallery';
 import AboutContact from './components/AboutContact';
-import BookingPage from './components/BookingPage';
-import TicketPage from './components/TicketPage';
 import AdminPanel from './components/AdminPanel';
-import MyBookings from './components/MyBookings';
-import TermsModal from './components/TermsModal';
 
 // Custom navigation emitter helper
-export function navigateTo(page: 'home' | 'booking' | 'ticket' | 'admin' | 'mybookings', bookingId?: string) {
-  window.dispatchEvent(new CustomEvent('navigate', { detail: { page, bookingId } }));
+export function navigateTo(page: 'home' | 'admin') {
+  window.dispatchEvent(new CustomEvent('navigate', { detail: { page } }));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<'home' | 'booking' | 'ticket' | 'admin' | 'mybookings'>('home');
-  const [currentBookingId, setCurrentBookingId] = useState<string | null>(null);
-  const [showTermsModal, setShowTermsModal] = useState(false);
-  const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
+  const [currentPage, setCurrentPage] = useState<'home' | 'admin'>('home');
 
   useEffect(() => {
-    // Process query parameters on load (e.g. from Payfast redirects)
     const params = new URLSearchParams(window.location.search);
     const pageParam = params.get('page');
-    const bookingIdParam = params.get('bookingId');
-    
-    if (pageParam === 'ticket' && bookingIdParam) {
-      setCurrentPage('ticket');
-      setCurrentBookingId(bookingIdParam);
-    } else if (pageParam === 'booking') {
-      setShowTermsModal(true);
-    } else if (pageParam === 'admin') {
+
+    if (pageParam === 'admin') {
       setCurrentPage('admin');
-    } else if (pageParam === 'mybookings') {
-      setCurrentPage('mybookings');
     }
 
     // Custom router event listener
     const handleNavigate = (e: Event) => {
       const customEvent = e as CustomEvent;
-      if (customEvent.detail) {
-        const { page, bookingId } = customEvent.detail;
-        if (page === 'booking') {
-          setShowTermsModal(true);
-        } else {
-          setCurrentPage(page);
-          if (bookingId) {
-            setCurrentBookingId(bookingId);
-          }
-        }
+      if (customEvent.detail?.page === 'admin') {
+        setCurrentPage('admin');
+      } else if (customEvent.detail?.page === 'home') {
+        setCurrentPage('home');
       }
     };
     window.addEventListener('navigate', handleNavigate);
     return () => window.removeEventListener('navigate', handleNavigate);
-  }, [hasAcceptedTerms]);
+  }, []);
 
   return (
     <div id="appRoot" className="min-h-screen bg-zinc-950 text-white flex flex-col relative font-sans antialiased selection:bg-brand selection:text-white">
       {/* Dynamic Website Background featuring all 19 photos from Google Drive */}
       <WebsiteBackground />
-
-      {/* Terms & Conditions Acceptance Modal */}
-      <TermsModal
-        isOpen={showTermsModal}
-        onClose={() => setShowTermsModal(false)}
-        onAccept={() => {
-          setHasAcceptedTerms(true);
-          setShowTermsModal(false);
-          setCurrentPage('booking');
-        }}
-      />
 
       {/* Redesigned Header Menu */}
       {currentPage !== 'admin' && <Navigation />}
@@ -96,18 +63,6 @@ export default function App() {
             <EventsGallery />
             <AboutContact />
           </>
-        )}
-
-        {currentPage === 'booking' && (
-          <BookingPage />
-        )}
-
-        {currentPage === 'mybookings' && (
-          <MyBookings />
-        )}
-
-        {currentPage === 'ticket' && (
-          <TicketPage bookingId={currentBookingId} />
         )}
 
         {currentPage === 'admin' && (

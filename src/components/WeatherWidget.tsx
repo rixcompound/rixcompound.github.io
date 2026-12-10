@@ -6,6 +6,7 @@ import {
   CloudLightning, 
   Droplets
 } from 'lucide-react';
+import { apiUrl } from '../lib/api';
 
 export interface HourlyWeather {
   temp: number;
@@ -48,7 +49,7 @@ export default function WeatherWidget({ date, selectedSlot, className = '' }: We
 
     let isMounted = true;
 
-    fetch(`/api/weather?date=${date}`)
+    fetch(apiUrl(`/api/weather?date=${encodeURIComponent(date)}`))
       .then((res) => {
         if (!res.ok) throw new Error('API request failed');
         return res.json();

@@ -3,11 +3,11 @@ import { Menu, X, Instagram, AlertTriangle } from 'lucide-react';
 import { navigateTo } from '../App';
 import SprocketLogo from './SprocketLogo';
 import { subscribeNoticeDirect, SiteNotice } from '../lib/firebase';
+import { apiUrl } from '../lib/api';
 
 export default function Navigation() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState<'home' | 'booking' | 'ticket' | 'mybookings'>('home');
   const [notice, setNotice] = useState<SiteNotice | null>(null);
   const [noticeHeight, setNoticeHeight] = useState(0);
   const noticeRef = useRef<HTMLDivElement | null>(null);
@@ -24,7 +24,7 @@ export default function Navigation() {
     }
 
     // Initial API fetch fallback
-    fetch('/api/notice')
+    fetch(apiUrl('/api/notice'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.notice && data.notice.text) {
@@ -71,27 +71,6 @@ export default function Navigation() {
   }, [notice]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const pageParam = params.get('page');
-    if (pageParam === 'ticket') {
-      setCurrentPage('ticket');
-    } else if (pageParam === 'booking') {
-      setCurrentPage('booking');
-    } else if (pageParam === 'mybookings') {
-      setCurrentPage('mybookings');
-    }
-
-    const handleNavigate = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      if (customEvent.detail?.page) {
-        setCurrentPage(customEvent.detail.page);
-      }
-    };
-    window.addEventListener('navigate', handleNavigate);
-    return () => window.removeEventListener('navigate', handleNavigate);
-  }, []);
-
-  useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
@@ -99,27 +78,12 @@ export default function Navigation() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const handleNavLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, link: { name: string; href: string; page?: string }) => {
+  const handleNavLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, link: { name: string; href: string }) => {
     e.preventDefault();
-    if (link.page) {
-      navigateTo(link.page as any);
-    } else {
-      if (currentPage !== 'home') {
-        navigateTo('home');
-        setTimeout(() => {
-          const targetId = link.href.replace('#', '');
-          const element = document.getElementById(targetId);
-          if (element) {
-            element.scrollIntoView({ behavior: 'smooth' });
-          }
-        }, 100);
-      } else {
-        const targetId = link.href.replace('#', '');
-        const element = document.getElementById(targetId);
-        if (element) {
-          element.scrollIntoView({ behavior: 'smooth' });
-        }
-      }
+    const targetId = link.href.replace('#', '');
+    const element = document.getElementById(targetId);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth' });
     }
   };
 
@@ -130,7 +94,6 @@ export default function Navigation() {
     { name: 'Rider Requirements', href: '#rental-requirements' },
     { name: 'Events', href: '#events' },
     { name: 'Gallery', href: '#gallery' },
-    { name: 'My Bookings', href: '?page=mybookings', page: 'mybookings' },
     { name: 'About & Contact', href: '#about' },
   ];
 
@@ -178,10 +141,8 @@ export default function Navigation() {
             <a
               href="#home"
               onClick={(e) => {
-                if (currentPage !== 'home') {
-                  e.preventDefault();
-                  navigateTo('home');
-                }
+                e.preventDefault();
+                navigateTo('home');
               }}
               className="flex items-center group z-10 origin-left hover:opacity-95 transition-opacity"
               title="Rix Compound Home"
