@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -1266,9 +1267,10 @@ async function startServer() {
     const forwardedProto = ((req.headers["x-forwarded-proto"] as string) || req.protocol || "https").split(",")[0].trim();
     const forwardedHost = ((req.headers["x-forwarded-host"] as string) || req.get("host") || "").split(",")[0].trim();
     const safeProto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
-    const appOrigin = forwardedHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
+    const appOrigin = forwardedHost && !isLocalHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)
       ? `${safeProto}://${forwardedHost}`
-      : (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+      : (process.env.APP_URL || (forwardedHost ? `${safeProto}://${forwardedHost}` : "http://localhost:3000")).replace(/\/+$/, "");
 
     const nameParts = (booking.name || "").trim().split(/\s+/);
     const firstName = nameParts[0] || "Guest";
