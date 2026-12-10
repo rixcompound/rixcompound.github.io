@@ -392,6 +392,7 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookingId }),
+        signal: AbortSignal.timeout(15000),
       });
 
       const checkoutData = await checkoutRes.json().catch(() => null);
@@ -399,10 +400,20 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
         throw new Error(checkoutData?.error || 'Could not initialize PayFast checkout. Please try again.');
       }
 
-      // Submit server-signed form POST payload to PayFast
+      // Submit server-signed form POST payload to PayFast.
+      // Inside an embedded preview iframe, PayFast blocks framing (X-Frame-Options),
+      // so open checkout in a new tab when embedded while keeping same-tab redirect on standalone pages.
+      let isInIframe = false;
+      try {
+        isInIframe = window.self !== window.top;
+      } catch {
+        isInIframe = true;
+      }
+
       const payfastForm = document.createElement('form');
       payfastForm.method = 'POST';
       payfastForm.action = checkoutData.actionUrl;
+      payfastForm.target = isInIframe ? '_blank' : '_self';
 
       (checkoutData.fields as [string, string][]).forEach(([key, val]) => {
         const input = document.createElement('input');
@@ -420,12 +431,20 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
 
       document.body.appendChild(payfastForm);
       payfastForm.submit();
+      setTimeout(() => {
+        payfastForm.remove();
+      }, 2000);
+
+      if (isInIframe) {
+        setSubmitting(false);
+      }
     };
 
     fetch('/api/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bookingPayload),
+      signal: AbortSignal.timeout(15000),
     })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
@@ -1426,6 +1445,16 @@ export default function BookingPage({ isInline = false }: { isInline?: boolean }
 
                 {/* Step 5 Checkout & Actions */}
                 <div className="pt-5 border-t-2 border-zinc-800 space-y-3">
+                  {error && (
+                    <div className="bg-red-950/90 border-2 border-red-600 p-3.5 rounded-none flex items-start gap-3">
+                      <ShieldAlert className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <h4 className="font-mono font-bold text-red-300 text-xs uppercase tracking-wider">Checkout Notice</h4>
+                        <p className="text-red-200 text-xs mt-0.5 leading-relaxed">{error}</p>
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleBookingSubmit}
